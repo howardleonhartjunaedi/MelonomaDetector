@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melanoma classifier – training progress (research only)</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --good-text: #006c10;
+  --banner-bg: #fff6e0; --banner-ink: #5a3d00;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --good-text: #53c556;
+    --banner-bg: #2b2310; --banner-ink: #f3d48a;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text-primary);
+  background: var(--page); min-height: 100vh; padding: 24px; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0 0 16px; }
+.banner { background: var(--banner-bg); color: var(--banner-ink); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.tile .note { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.chart-note { color: var(--text-secondary); font-size: 12px; margin: 2px 0 8px; }
+.legend { display: flex; gap: 14px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; }
+.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.legend i.dash { background: none; border-top: 2px dashed var(--text-secondary); height: 0; }
+.plot { position: relative; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; white-space: nowrap; }
+.tip b { font-weight: 600; }
+.sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; }
+.status { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+details summary { cursor: pointer; color: var(--text-secondary); margin-bottom: 8px; }
+select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+.muted { color: var(--text-secondary); }
+.section { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <h1>Melanoma classifier — training progress</h1>
+  <p class="sub">NUS Skin Cancer · offline research workflow · refreshes every 5 s · last update <span id="updated">–</span></p>
+  <div class="banner"><b>Research only.</b> Trained on HAM10000 dermoscopy images from mixed body sites.
+    These numbers say nothing about hands, nails, phone photos or skin tone, and the model cannot diagnose or rule out melanoma.</div>
+
+  <div class="row"><label class="muted" for="run">Run</label><select id="run"></select></div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="charts">
+    <div class="card">
+      <h2>Loss</h2>
+      <p class="chart-note">Lower is better. A widening gap between the two lines means overfitting.</p>
+      <div class="legend"><span><i style="background:var(--series-1)"></i>Training loss</span><span><i style="background:var(--series-2)"></i>Validation loss</span></div>
+      <div class="plot" id="loss"></div>
+    </div>
+    <div class="card">
+      <h2>Validation accuracy</h2>
+      <p class="chart-note">Misleading on its own: answering “not melanoma” every time already scores the dashed line.</p>
+      <div class="legend"><span><i style="background:var(--series-1)"></i>Validation accuracy</span><span><i class="dash"></i>Always “not melanoma”</span></div>
+      <div class="plot" id="acc"></div>
+    </div>
+  </div>
+
+  <div class="card section">
+    <h2>Evaluation on the validation split</h2>
+    <p class="chart-note">The numbers that matter. Threshold chosen on validation for ≥ 90% sensitivity; 95% intervals resample whole lesions. Test set stays locked.</p>
+    <div id="evals"></div>
+  </div>
+
+  <div class="card section">
+    <h2>Data split (lesion-grouped, seed 42)</h2>
+    <p class="chart-note">No lesion or duplicate image appears in more than one split. Patient separation is not guaranteed (source has no real patient IDs).</p>
+    <div id="split"></div>
+  </div>
+
+  <div class="card section">
+    <details><summary>Per-epoch table</summary><div id="table"></div></details>
+  </div>
+</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null, chosen = null;
+
+const fmtTime = (s) => {
+  if (s == null || !isFinite(s)) return "–";
+  s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${sec} s` : `${sec} s`;
+};
+const pct = (v, d = 1) => v == null ? "–" : (100 * v).toFixed(d) + "%";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function tile(label, value, note, statusColor) {
+  const v = statusColor ? `<span class="status"><span class="dot" style="background:${statusColor}"></span>${esc(value)}</span>` : esc(value);
+  return `<div class="card tile"><div class="label">${esc(label)}</div><div class="value">${v}</div>${note ? `<div class="note">${esc(note)}</div>` : ""}</div>`;
+}
+
+function runStatus(run) {
+  if (!run) return ["No run yet", "var(--text-secondary)", ""];
+  const n = run.epochs.length, N = run.epochs_requested;
+  if (run.finished) return n < N ? ["Finished (early stop)", "var(--good)", `stopped after ${n} of ${N} epochs`] : ["Finished", "var(--good)", ""];
+  if (run.seconds_since_update > 600) return ["Stalled?", "var(--critical)", `no update for ${fmtTime(run.seconds_since_update)}`];
+  return ["Training", "var(--warning)", ""];
+}
+
+function drawTiles(run) {
+  const [st, col, note] = runStatus(run);
+  const eps = run ? run.epochs : [];
+  const n = eps.length, N = run ? run.epochs_requested : null;
+  const elapsed = n ? eps[n - 1].seconds : null;
+  const perEpoch = n ? elapsed / n : null;
+  const remaining = run && !run.finished && N && perEpoch ? perEpoch * (N - n) : null;
+  const g = state.gpu || {};
+  const gpuVal = g.error ? "unavailable" : `${(g.mem_used_mib / 1024).toFixed(1)} / ${(g.mem_total_mib / 1024).toFixed(0)} GB`;
+  const gpuNote = g.error ? "" : `${g.util_pct}% busy · ${g.temp_c} °C`;
+  $("tiles").innerHTML =
+    tile("Status", st, note, col) +
+    tile("Epoch", n ? `${n} / ${N ?? "?"}` : "–", perEpoch ? `${fmtTime(perEpoch)} per epoch` : "") +
+    tile("Elapsed", fmtTime(elapsed), "") +
+    tile("Time left (max)", run && run.finished ? "done" : fmtTime(remaining), run && !run.finished ? "early stopping may end it sooner" : "") +
+    tile("GPU memory", gpuVal, gpuNote);
+}
+
+// ---------- line chart (SVG) with crosshair + tooltip ----------
+function lineChart(el, epochs, series, opts) {
+  const W = 520, H = 240, m = { l: 44, r: 16, t: 10, b: 30 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  if (!epochs.length) { el.innerHTML = `<p class="muted">Waiting for the first epoch…</p>`; return; }
+  const xs = epochs.map((e) => e.epoch);
+  const xMax = Math.max(opts.xMax || 1, ...xs);
+  let vals = series.flatMap((s) => epochs.map((e) => e[s.key]));
+  if (opts.ref != null) vals.push(opts.ref);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (opts.yFloor != null) lo = Math.min(lo, opts.yFloor);
+  const pad = (hi - lo) * 0.1 || 0.05; lo = Math.max(0, lo - pad); hi = hi + pad;
+  if (opts.yMax != null) hi = Math.min(hi, opts.yMax);
+  const x = (v) => m.l + (xMax === 1 ? iw / 2 : ((v - 1) / (xMax - 1)) * iw);
+  const y = (v) => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+  const ticks = 4, yt = Array.from({ length: ticks + 1 }, (_, i) => lo + (i * (hi - lo)) / ticks);
+  const xStep = Math.max(1, Math.ceil(xMax / 6));
+  const xt = []; for (let v = 1; v <= xMax; v += xStep) xt.push(v);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label)}">`;
+  yt.forEach((v) => {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>`;
+    s += `<text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${opts.fmt(v)}</text>`;
+  });
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${m.t + ih}" y2="${m.t + ih}" stroke="var(--axis)" stroke-width="1"/>`;
+  xt.forEach((v) => s += `<text x="${x(v)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${v}</text>`);
+  s += `<text x="${W - m.r}" y="${H - 10}" text-anchor="end" font-size="11" fill="var(--text-secondary)">epoch</text>`;
+  if (opts.ref != null) {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(opts.ref)}" y2="${y(opts.ref)}" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    s += `<text x="${W - m.r}" y="${y(opts.ref) - 6}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${opts.refLabel}</text>`;
+  }
+  series.forEach((sr) => {
+    const pts = epochs.map((e) => `${x(e.epoch)},${y(e[sr.key])}`).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const last = epochs[epochs.length - 1];
+    s += `<circle cx="${x(last.epoch)}" cy="${y(last[sr.key])}" r="4" fill="${sr.color}" stroke="var(--surface-1)" stroke-width="2"/>`;
+  });
+  s += `<line class="xh" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" stroke="var(--axis)" stroke-width="1" visibility="hidden"/>`;
+  s += `<rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" class="hit"/></svg><div class="tip"></div>`;
+  el.innerHTML = s;
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector(".xh");
+  el.querySelector(".hit").addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * W;
+    let best = epochs[0]; epochs.forEach((e) => { if (Math.abs(x(e.epoch) - px) < Math.abs(x(best.epoch) - px)) best = e; });
+    xh.setAttribute("x1", x(best.epoch)); xh.setAttribute("x2", x(best.epoch)); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>Epoch ${best.epoch}</b><br>` + series.map((sr) => `<span class="sw" style="background:${sr.color}"></span>${sr.name}: ${opts.fmt(best[sr.key])}`).join("<br>")
+      + (opts.ref != null ? `<br><span class="muted">${opts.refLabel}</span>` : "");
+    tip.style.display = "block";
+    const left = (x(best.epoch) / W) * r.width;
+    tip.style.left = Math.min(left + 12, r.width - tip.offsetWidth) + "px"; tip.style.top = "8px";
+  });
+  el.querySelector(".hit").addEventListener("mouseleave", () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); });
+}
+
+function alwaysOtherAccuracy() {
+  const c = state.split && state.split.images_by_split_label;
+  if (!c) return null;
+  const mel = c["val|mel"], other = c["val|other"];
+  return other / (mel + other);
+}
+
+function drawCharts(run) {
+  const eps = run ? run.epochs : [], N = run ? run.epochs_requested : 1;
+  lineChart($("loss"), eps, [
+    { key: "train_loss", name: "Training loss", color: "var(--series-1)" },
+    { key: "val_loss", name: "Validation loss", color: "var(--series-2)" },
+  ], { xMax: N, fmt: (v) => v.toFixed(3), label: "Training and validation loss by epoch" });
+  const ref = alwaysOtherAccuracy();
+  lineChart($("acc"), eps, [{ key: "val_top1", name: "Validation accuracy", color: "var(--series-1)" }],
+    { xMax: N, fmt: (v) => (100 * v).toFixed(1) + "%", ref, refLabel: ref != null ? `always “not melanoma” = ${(100 * ref).toFixed(1)}%` : "", yMax: 1, label: "Validation accuracy by epoch" });
+}
+
+function ci(o) { return o && o.ci95 && o.ci95[0] != null ? ` <span class="muted">[${pct(o.ci95[0])}–${pct(o.ci95[1])}]</span>` : ""; }
+function ciAuc(o) { return o && o.ci95_lesion_bootstrap ? ` <span class="muted">[${o.ci95_lesion_bootstrap[0].toFixed(3)}–${o.ci95_lesion_bootstrap[1].toFixed(3)}]</span>` : ""; }
+
+function drawEvals() {
+  const ev = Object.values(state.evals || {}).filter((e) => e.split === "val");
+  if (!ev.length) { $("evals").innerHTML = `<p class="muted">Runs after training finishes.</p>`; return; }
+  let h = `<table><thead><tr><th>Model</th><th class="num">Melanomas caught (sensitivity)</th><th class="num">Missed melanomas</th>
+    <th class="num">Correctly cleared (specificity)</th><th class="num">Flagged that were melanoma (precision)</th><th class="num">AUROC</th><th class="num">PR-AUC</th></tr></thead><tbody>`;
+  ev.forEach((e) => {
+    const im = e.image_level;
+    h += `<tr><td>${esc(e.model)}</td>
+      <td class="num">${im.sensitivity.k}/${im.sensitivity.n} · ${pct(im.sensitivity.value)}${ci(im.sensitivity)}</td>
+      <td class="num">${im.missed_melanomas} of ${im.sensitivity.n}</td>
+      <td class="num">${im.specificity.k}/${im.specificity.n} · ${pct(im.specificity.value)}${ci(im.specificity)}</td>
+      <td class="num">${im.precision.k}/${im.precision.n} · ${pct(im.precision.value)}${ci(im.precision)}</td>
+      <td class="num">${e.auroc.value.toFixed(3)}${ciAuc(e.auroc)}</td>
+      <td class="num">${e.pr_auc.value.toFixed(3)}${ciAuc(e.pr_auc)} <span class="muted">(chance ${e.pr_auc.prevalence.toFixed(3)})</span></td></tr>`;
+  });
+  h += `</tbody></table><p class="chart-note">Image level. Checkpoint and threshold were both picked on this split, so these are optimistic. Scores are not probabilities.</p>`;
+  $("evals").innerHTML = h;
+}
+
+function drawSplit() {
+  const sp = state.split;
+  if (!sp) { $("split").innerHTML = `<p class="muted">No split yet.</p>`; return; }
+  const im = sp.images_by_split_label, le = sp.lesions_by_split_label;
+  let h = `<table><thead><tr><th>Split</th><th class="num">Melanoma images</th><th class="num">Melanoma lesions</th><th class="num">Other images</th><th class="num">Other lesions</th></tr></thead><tbody>`;
+  ["train", "val", "test"].forEach((s) => {
+    h += `<tr><td>${s}${s === "test" ? " <span class='muted'>(locked)</span>" : ""}</td><td class="num">${im[s + "|mel"]}</td><td class="num">${le[s + "|mel"]}</td><td class="num">${im[s + "|other"]}</td><td class="num">${le[s + "|other"]}</td></tr>`;
+  });
+  $("split").innerHTML = h + "</tbody></table>";
+}
+
+function drawTable(run) {
+  const eps = run ? run.epochs : [];
+  if (!eps.length) { $("table").innerHTML = `<p class="muted">No epochs yet.</p>`; return; }
+  $("table").innerHTML = `<table><thead><tr><th class="num">Epoch</th><th class="num">Training loss</th><th class="num">Validation loss</th><th class="num">Validation accuracy</th><th class="num">Elapsed</th></tr></thead><tbody>` +
+    eps.map((e) => `<tr><td class="num">${e.epoch}</td><td class="num">${e.train_loss.toFixed(4)}</td><td class="num">${e.val_loss.toFixed(4)}</td><td class="num">${pct(e.val_top1, 2)}</td><td class="num">${fmtTime(e.seconds)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+
+function render() {
+  const runs = state.runs || [];
+  const sel = $("run");
+  const names = runs.map((r) => r.name);
+  if (sel.dataset.names !== names.join("|")) {
+    sel.innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join("") || "<option>none</option>";
+    sel.dataset.names = names.join("|");
+    if (!chosen || !names.includes(chosen)) chosen = names[names.length - 1];
+  }
+  sel.value = chosen;
+  const run = runs.find((r) => r.name === chosen);
+  $("updated").textContent = state.generated;
+  drawTiles(run); drawCharts(run); drawEvals(); drawSplit(); drawTable(run);
+}
+
+$("run").addEventListener("change", (e) => { chosen = e.target.value; render(); });
+
+async function tick() {
+  try { state = await (await fetch("/api/status", { cache: "no-store" })).json(); render(); }
+  catch (e) { $("updated").textContent = "server not reachable"; }
+}
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

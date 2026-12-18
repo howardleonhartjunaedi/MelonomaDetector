@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SkinSense · on-device research demo</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root { color-scheme: dark; --bg:#0b0b0b; --card:#161616; --line:#2a2a2a; --ink:#f2f2f2; --ink2:#a6a6a6; --red:#c62828; --green:#15803d; --accent:#9887ef; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg:#f4f4f2; --card:#fff; --line:#e3e3e0; --ink:#111; --ink2:#5e5e5e; --accent:#6a4ce2; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: min(760px, calc(100% - 28px)); margin: 0 auto; padding: 18px 0 60px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  header b { font-size: 18px; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink2); margin-left: auto; }
+  .note { background: #2e2310; color: #f3d48a; border-radius: 12px; padding: 10px 14px; margin: 10px 0 14px; font-size: 14px; }
+  @media (prefers-color-scheme: light) { .note { background: #fff4e0; color: #5a3d00; } }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { font: 600 15px system-ui, sans-serif; border: 0; border-radius: 14px; padding: 16px; cursor: pointer; background: var(--ink); color: var(--bg); }
+  button.alt { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  .muted { color: var(--ink2); font-size: 13px; }
+  .cam { position: relative; margin-top: 12px; border-radius: 18px; overflow: hidden; background: #000; aspect-ratio: 3/4; max-height: 60vh; }
+  .cam video { width: 100%; height: 100%; object-fit: cover; }
+  .guide { position: absolute; inset: 0; margin: auto; width: 62%; aspect-ratio: 1; border-radius: 50%; border: 2px dashed rgba(255,255,255,.85); box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; }
+  .cam-bar { display: flex; gap: 10px; margin-top: 10px; }
+  .cam-bar button { flex: 1; }
+  .res { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin-top: 14px; }
+  .res img { width: 100%; max-height: 360px; object-fit: contain; display: block; background: #000; }
+  .verdict { padding: 14px 16px; color: #fff; }
+  .verdict b { display: block; font-size: 20px; }
+  .verdict.red { background: var(--red); } .verdict.green { background: var(--green); } .verdict.wait { background: #444; }
+  .body { padding: 12px 16px 16px; font-size: 14px; }
+  .gauge { position: relative; height: 10px; border-radius: 5px; background: var(--line); margin: 10px 0 22px; }
+  .gauge .f { height: 100%; border-radius: 5px; }
+  .gauge .t { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .gauge .t span { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; color: var(--ink2); }
+  .scores { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink2); font-size: 13px; }
+  footer { margin-top: 26px; color: var(--ink2); font-size: 12.5px; }
+  [hidden] { display: none !important; }
+  dialog { border: 0; border-radius: 20px; padding: 22px; width: min(440px, calc(100% - 28px)); background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 8px; font-size: 20px; }
+  dialog ul { padding-left: 18px; margin: 8px 0 14px; }
+  dialog li { margin: 5px 0; font-size: 14px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 10px 0 14px; }
+  label.check input { margin-top: 3px; width: 18px; height: 18px; }
+  dialog button { width: 100%; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header><b>SkinSense</b><span class="muted">on-device</span><span class="pill" id="status">Loading model…</span></header>
+  <div class="note"><b>Research demo, not a diagnosis.</b> The model runs <b>on this device</b>: your photo is never uploaded or saved. It was trained on dermoscopy and clinical close-up research images, cannot diagnose or rule out melanoma, and "not flagged" is not an all-clear. See a doctor about any new, changing, unusual, bleeding or non-healing spot.</div>
+
+  <div class="actions">
+    <button id="pick" type="button" disabled>Choose images</button>
+    <button id="camera" type="button" class="alt" disabled>Use camera</button>
+  </div>
+  <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+  <p class="muted" id="hint">Pick a dermoscopy or close-up sample image, or use the camera on a sample.</p>
+
+  <div id="camwrap" hidden>
+    <div class="cam"><video id="video" playsinline muted></video><div class="guide"></div></div>
+    <div class="cam-bar"><button id="cancel" type="button" class="alt">Cancel</button><button id="snap" type="button">Take picture</button></div>
+  </div>
+
+  <div id="results"></div>
+
+  <footer id="foot">
+    Student research project (NUS Skin Cancer), non-commercial. Model: YOLO26n-cls research run 6, threshold set for ≥90% sensitivity on validation.
+    On held-out research images it caught 149/155 dermoscopy and 72/79 photo melanomas, and flagged about 39% / 20% of harmless lesions; it has not been tested on darker skin with melanoma, on hands or nails specifically, or on real-world phone use.
+    Trained on HAM10000 (Tschandl et al., CC BY-NC 4.0) and ISIC Archive images incl. PAD-UFES-20 (CC-BY / CC-BY-NC / CC-0).
+    Built with Ultralytics YOLO (AGPL-3.0) and ONNX Runtime Web (MIT). <a href="source/skinsense-source.zip">Download the source code (AGPL-3.0)</a>.
+  </footer>
+</main>
+
+<dialog id="gate" aria-labelledby="gate-title">
+  <h2 id="gate-title">Before you start</h2>
+  <ul>
+    <li>This is a <b>student research demo</b>, not a medical device. It <b>cannot diagnose or rule out melanoma</b>.</li>
+    <li>It misses some melanomas and flags many harmless spots. A green result is <b>not an all-clear</b>.</li>
+    <li>Use it on <b>sample images</b>. If you are worried about a spot on your skin, <b>see a doctor</b>: do not rely on this page.</li>
+    <li>Everything runs on your device. Photos are not uploaded or stored.</li>
+  </ul>
+  <label class="check"><input type="checkbox" id="gate-ok"> I understand this is a research demo and not medical advice.</label>
+  <button id="gate-go" type="button" disabled>Continue</button>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.all.min.js" crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+﻿{
+    "model":  "skinsense-run6.onnx",
+    "sha256":  "ac80fc76832aa99a5cd16eb7192d46e7d9ed7754cfe591b4ca19eac2d15ad95f",
+    "run":  "skin4_robust_yolo26n_cls_s42_e30 (epoch19.pt)",
+    "input":  224,
+    "classes":  [
+                    "mel",
+                    "normal",
+                    "other"
+                ],
+    "threshold":  0.07113756239414215,
+    "threshold_rule":  "lower of per-modality thresholds reaching \u003e=90% validation sensitivity",
+    "final_test":  "dermoscopy AUROC 0.919, melanoma caught 149/155; camera photos AUROC 0.905, 72/79; normal skin flagged 0/191",
+    "onnx_parity":  "2,948/2,949 identical flag decisions vs PyTorch on validation; max score difference 0.0056"
+}
