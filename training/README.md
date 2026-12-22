@@ -1,7 +1,7 @@
 # Training environment (research only)
 
-Offline research workflow. Nothing here is connected to the camera app (`vision/`) or the school app,
-and no model output may be shown to users of those apps (see AGENTS.md).
+Offline research workflow. Nothing here is connected to the school app,
+and no model output may be shown to users of that app (see AGENTS.md).
 
 ## Environment (verified 2026-12-17)
 
