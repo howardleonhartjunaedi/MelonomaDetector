@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkinSense · upload images (research)</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0b0b; --card:#161616; --line:#2a2a2a; --ink:#f2f2f2; --ink2:#a6a6a6; --red:#c62828; --green:#15803d; --accent:#9887ef; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg:#f4f4f2; --card:#fff; --line:#e3e3e0; --ink:#111; --ink2:#5e5e5e; --accent:#6a4ce2; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: min(1100px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -.02em; }
+  .note { background: #2e2310; color: #f3d48a; border-radius: 12px; padding: 10px 14px; margin: 12px 0 18px; font-size: 14px; }
+  @media (prefers-color-scheme: light) { .note { background: #fff4e0; color: #5a3d00; } }
+  .drop { border: 2px dashed var(--line); border-radius: 18px; padding: 34px 18px; text-align: center; background: var(--card); cursor: pointer; }
+  .drop.over { border-color: var(--accent); }
+  .drop b { font-size: 18px; display: block; margin-bottom: 4px; }
+  button { font: 600 15px system-ui, sans-serif; border: 0; border-radius: 12px; padding: 12px 20px; cursor: pointer; background: var(--ink); color: var(--bg); margin-top: 12px; }
+  .muted { color: var(--ink2); font-size: 13px; }
+  .summary { margin: 18px 0 8px; font-size: 14px; color: var(--ink2); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .res { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .res img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #000; }
+  .verdict { padding: 10px 12px; color: #fff; font-weight: 650; }
+  .verdict.red { background: var(--red); } .verdict.green { background: var(--green); } .verdict.err { background: #444; }
+  .body { padding: 10px 12px; font-size: 13px; }
+  .name { color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
+  .gauge { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin: 8px 0 18px; }
+  .gauge .f { height: 100%; border-radius: 4px; }
+  .gauge .t { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .gauge .t span { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; color: var(--ink2); }
+  .scores { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--ink2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Upload images</h1>
+  <p class="muted">Laptop testing page: run the research model on image files directly, without a phone or camera.</p>
+  <div class="note"><b>Research demo, not a diagnosis.</b> Use sample images (for example from the dataset). The model was trained on dermoscopy and clinical close-ups; scores are not probabilities, and "not flagged" is not an all-clear. Images are scored on this device and never uploaded.</div>
+
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop image files">
+    <b>Drop image files here</b>
+    <span class="muted">or click to choose · JPG, PNG or WebP · one or many</span><br>
+    <button type="button" id="pick">Choose images</button>
+  </div>
+  <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+
+  <p class="summary" id="summary"></p>
+  <div class="grid" id="grid"></div>
+  <p class="muted" style="margin-top:28px"><a href="/classic/">Camera</a> · <a href="/classic/upload">Upload images</a> · <a href="/">Main page</a></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.all.min.js"></script>
+<script src="/classic/local.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const LABEL = { mel: "Melanoma", other: "Other lesion", normal: "Normal skin" };
+let flagged = 0, total = 0;
+
+async function scoreFile(f) {
+  const card = document.createElement("div"); card.className = "res";
+  const url = URL.createObjectURL(f);
+  card.innerHTML = `<img alt="${esc(f.name)}" src="${url}"><div class="verdict err">Scoring…</div><div class="body"><div class="name">${esc(f.name)}</div></div>`;
+  $("grid").prepend(card);
+  if (!["image/jpeg", "image/png", "image/webp"].includes(f.type) || f.size > 15 * 1024 * 1024) {
+    card.querySelector(".verdict").textContent = "Not a JPG/PNG/WebP up to 15 MB"; return;
+  }
+  try {
+    const r = await fetch("/api/research/score", { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+    const out = await r.json();
+    if (!r.ok || out.error) throw Error(out.error || r.status);
+    const s = out.scores, thr = out.model.threshold, mel = s.mel;
+    const isFlag = mel >= thr; total++; flagged += isFlag;
+    const top = Object.entries(s).sort((a, b) => b[1] - a[1])[0][0];
+    const v = card.querySelector(".verdict");
+    v.className = "verdict " + (isFlag ? "red" : "green");
+    v.textContent = isFlag ? "Flagged: looks like melanoma" : (top === "normal" ? "Not flagged: looks like normal skin" : "Not flagged");
+    const pos = (x) => Math.max(0, Math.min(100, 100 * x));
+    card.querySelector(".body").innerHTML += `
+      <div>Melanoma score <b>${mel.toFixed(3)}</b> ${isFlag ? "≥" : "<"} threshold ${thr.toFixed(3)}</div>
+      <div class="gauge"><div class="f" style="width:${pos(mel)}%;background:${isFlag ? "var(--red)" : "var(--green)"}"></div><div class="t" style="left:${pos(thr)}%"><span>threshold</span></div></div>
+      <div class="scores">${Object.entries(s).map(([k, x]) => `<span>${LABEL[k] || k} ${x.toFixed(3)}</span>`).join("")}</div>`;
+    $("summary").textContent = `${total} scored · ${flagged} flagged · ${total - flagged} not flagged · model ${out.model.run} (threshold ${thr.toFixed(3)})`;
+  } catch (e) {
+    card.querySelector(".verdict").textContent = "Could not score: " + e.message;
+  }
+}
+async function handle(files) { for (const f of files) await scoreFile(f); }   // one at a time: small GPU
+$("pick").onclick = (e) => { e.stopPropagation(); $("file").click(); };
+$("drop").onclick = () => $("file").click();
+$("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+$("file").onchange = (e) => { handle([...e.target.files]); e.target.value = ""; };
+$("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); handle([...e.dataTransfer.files]); };
+</script>
+</body>
+</html>

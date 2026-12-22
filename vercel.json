@@ -1,4 +1,9 @@
 {
+  "rewrites": [
+    { "source": "/model/skinsense-run6.onnx", "destination": "https://raw.githubusercontent.com/howardleonhartjunaedi/MelonomaDetector/b9735d7e467f6802ac12c793832318b5a7edcc50/model/skinsense-run6.onnx" },
+    { "source": "/source/skinsense-source.zip", "destination": "https://raw.githubusercontent.com/howardleonhartjunaedi/MelonomaDetector/b9735d7e467f6802ac12c793832318b5a7edcc50/source/skinsense-source.zip" },
+    { "source": "/classic/upload", "destination": "/classic/upload.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -8,10 +13,6 @@
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Permissions-Policy", "value": "camera=(self), microphone=(), geolocation=()" }
       ]
-    },
-    {
-      "source": "/model/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
     }
   ]
 }

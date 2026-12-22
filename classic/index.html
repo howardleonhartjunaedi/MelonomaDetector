@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SkinSense · Scan</title>
+<link rel="stylesheet" href="/classic/app.css">
+</head>
+<body>
+<!-- Camera-first home page: open -> camera -> take picture -> analyse -> result.
+     Uses the SkinSense design system (app.css); the full site with Learn/Research tabs is at /learn. -->
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="/classic/" aria-label="SkinSense home">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg></span>
+      SkinSense
+    </a>
+  </header>
+
+  <div class="safety" role="note">
+    <b>Research demo, not a medical tool.</b> Use only on authorized dermoscopy sample images. It cannot diagnose or rule out melanoma.
+  </div>
+
+  <main>
+    <!-- camera (shown on open) -->
+    <div class="step" id="s-camera">
+      <p class="eyebrow research-eyebrow">Scan · frame the sample</p>
+      <div class="viewfinder">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="guide" aria-hidden="true"></div>
+        <p class="vf-note">Fill the circle · hold steady</p>
+      </div>
+      <button class="shutter research" id="take" type="button" aria-label="Take picture and analyse" style="margin:0 auto"><span class="shutter-dot" style="border-color:#fff"></span></button>
+      <p class="hint">Tap to take the picture</p>
+    </div>
+
+    <!-- camera unavailable -->
+    <div class="step" id="s-nocam" hidden>
+      <p class="eyebrow research-eyebrow">Camera unavailable</p>
+      <h2 id="nocam-msg">The camera could not open.</h2>
+      <button class="primary" id="pick" type="button">Choose an image instead</button>
+      <button class="ghost wide" id="retry" type="button">Try the camera again</button>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+    </div>
+
+    <!-- analysing -->
+    <div class="step" id="s-scanning" hidden>
+      <p class="eyebrow research-eyebrow">Analysing</p>
+      <h2>Analysing the picture…</h2>
+      <ul class="checklist" id="checklist">
+        <li><span class="tick"></span>Picture taken</li>
+        <li><span class="tick"></span>Research model analysis</li>
+        <li><span class="tick"></span>Compare with threshold</li>
+      </ul>
+    </div>
+
+    <!-- result -->
+    <div class="step" id="s-result" hidden>
+      <div id="result" aria-live="polite"></div>
+      <button class="primary" id="again" type="button">Scan again</button>
+    </div>
+  </main>
+
+  <footer class="foot">Prototype for research demos, not a medical tool. The model runs on this device; nothing is uploaded.<br><a href="/classic/">Camera</a> · <a href="/classic/upload">Upload images</a> · <a href="/">Main page</a></footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.all.min.js"></script>
+<script src="/classic/local.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STEPS = ["s-camera", "s-nocam", "s-scanning", "s-result"];
+const LABELS = { mel: "Melanoma (research class)", other: "Other skin lesion", normal: "Normal skin" };
+function step(id) { STEPS.forEach((s) => { $(s).hidden = s !== id; }); window.scrollTo({ top: 0 }); }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+let stream = null;
+async function openCamera() {
+  stopCamera();
+  step("s-camera");
+  if (!navigator.mediaDevices?.getUserMedia) return noCamera("This browser cannot open the camera.");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+    $("video").srcObject = stream; await $("video").play();
+  } catch (e) { noCamera("The camera could not open (" + e.name + ")."); }
+}
+function stopCamera() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+function noCamera(msg) { stopCamera(); $("nocam-msg").textContent = msg; step("s-nocam"); }
+
+function takePicture() {
+  const v = $("video"), side = Math.min(v.videoWidth, v.videoHeight);
+  if (!side) return;
+  const crop = Math.round(side * 0.58);  // the guide circle
+  const c = document.createElement("canvas"); c.width = c.height = Math.min(crop, 768);
+  c.getContext("2d").drawImage(v, (v.videoWidth - crop) / 2, (v.videoHeight - crop) / 2, crop, crop, 0, 0, c.width, c.height);
+  stopCamera();
+  c.toBlob((blob) => analyse(blob, c.toDataURL("image/jpeg", 0.85)), "image/jpeg", 0.92);
+}
+
+async function analyse(blob, src) {
+  step("s-scanning");
+  const items = [...document.querySelectorAll("#checklist li")];
+  items.forEach((li) => li.classList.remove("run", "done"));
+  const run = (i) => items[i].classList.add("run"), done = (i) => items[i].classList.replace("run", "done");
+  try {
+    run(0); await new Promise((r) => setTimeout(r, 250)); done(0);
+    run(1);
+    const r = await fetch("/api/research/score", { method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream" } });
+    const out = await r.json();
+    if (!r.ok || out.error) throw Error(out.error || "HTTP " + r.status);
+    done(1); run(2); await new Promise((r) => setTimeout(r, 250)); done(2);
+    render(out, src);
+  } catch (e) {
+    $("result").innerHTML = `<div class="verdict-card neutral"><div><h2>Could not analyse</h2><p>${esc(e.message)}</p></div></div>`;
+  }
+  step("s-result");
+}
+
+function render(out, src) {
+  const s = out.scores, thr = out.model?.threshold ?? 0.5, mel = s.mel ?? 0;
+  const flagged = mel >= thr, kind = flagged ? "red" : "green";
+  const top = Object.entries(s).sort((a, b) => b[1] - a[1])[0][0];
+  const title = flagged ? "Flagged by the research model" : top === "normal" ? "Not flagged: looks like normal skin" : "Not flagged";
+  const sub = flagged
+    ? "The score is above the melanoma threshold. This is a model output, not a diagnosis."
+    : "The score is below the melanoma threshold. This is not an all-clear.";
+  const pos = (v) => Math.max(0, Math.min(100, 100 * v));
+  $("result").innerHTML = `
+    <p class="eyebrow research-eyebrow">Result</p>
+    <div class="verdict-card ${kind}">
+      <div class="vc-icon">${flagged ? "!" : "✓"}</div>
+      <div><h2>${title}</h2><p>${sub}</p></div>
+    </div>
+    <img class="r-img" alt="The picture that was analysed" src="${src}">
+    <div class="card gauge-card">
+      <div class="row-head"><span class="k">Melanoma score</span><span class="big-num">${mel.toFixed(2)}</span></div>
+      <div class="gauge"><div class="g-fill ${kind}" style="width:${pos(mel)}%"></div><div class="g-thr" style="left:${pos(thr)}%"><span>threshold ${thr.toFixed(2)}</span></div></div>
+      <div class="chips">${Object.entries(s).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chip-s">${esc(LABELS[k] || k)} ${v.toFixed(2)}</span>`).join("")}</div>
+    </div>
+    <p class="fine">Experimental model trained on dermoscopy images. Scores are not probabilities. Nothing was saved.</p>`;
+}
+
+$("take").onclick = takePicture;
+$("again").onclick = openCamera;
+$("retry").onclick = openCamera;
+$("pick").onclick = () => $("file").click();
+$("file").onchange = (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !["image/jpeg", "image/png", "image/webp"].includes(f.type) || f.size > 15 * 1024 * 1024) { alert("Choose a JPG, PNG or WebP up to 15 MB."); return; }
+  analyse(f, URL.createObjectURL(f));
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); else if (!$("s-camera").hidden) openCamera(); });
+openCamera();
+</script>
+</body>
+</html>
